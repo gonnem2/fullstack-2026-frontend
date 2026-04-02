@@ -1,12 +1,6 @@
-// src/api/api.js
-// Совместимый с AuthContext:
-//   import api from '../api/api'         → api.auth.login/logout/isAuthenticated, api.getProfile()
-//   import { auth } from '../api/api.js' → тот же объект (для Register.jsx)
-//   import { TransactionAPI, FileAPI }   → для страниц лаб. 3
-
 const BASE = import.meta.env.VITE_API_URL ?? 'http://localhost:8000/api/v1';
 
-// ─── Токен ────────────────────────────────────────────────────────────────────
+// ─── TOKEN ─────────────────────────────────────────────
 
 function getToken() {
   return localStorage.getItem('access_token');
@@ -15,50 +9,47 @@ function getToken() {
 function authHeaders() {
   const token = getToken();
   return {
-    'Content-Type': 'application/json',
     ...(token ? { Authorization: `Bearer ${token}` } : {}),
   };
 }
 
-// ─── Обработка ответа ─────────────────────────────────────────────────────────
+// ─── RESPONSE ──────────────────────────────────────────
 
 async function handleResponse(res) {
   if (!res.ok) {
     let message = `HTTP ${res.status}`;
     try {
       const body = await res.json();
-      if (typeof body?.detail === 'string') {
-        message = body.detail;
-      } else if (Array.isArray(body?.detail)) {
-        message = body.detail.map((e) => e.msg ?? JSON.stringify(e)).join('; ');
+      if (body?.detail) {
+        message = JSON.stringify(body.detail);
       }
     } catch {}
-    const err = new Error(message);
-    err.status = res.status;
-    throw err;
+    throw new Error(message);
   }
+
   if (res.status === 204) return null;
   return res.json();
 }
 
-// ─── Auth ─────────────────────────────────────────────────────────────────────
-// Доступен как api.auth.XXX И как import { auth }
+// ─── AUTH ──────────────────────────────────────────────
 
 export const auth = {
-  login: async (credentials) => {
+  login: async ({ username, password }) => {
     const form = new URLSearchParams();
-    // поддерживаем { username, email, password } и просто строки
-    form.append('username', credentials?.username ?? credentials?.email ?? credentials ?? '');
-    form.append('password', credentials?.password ?? '');
+    form.append('username', username);
+    form.append('password', password);
+
     const res = await fetch(`${BASE}/auth/token`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: form,
     });
+
     const data = await handleResponse(res);
-    if (data?.access_token) {
-      localStorage.setItem('access_token', data.access_token);
-    }
+
+    localStorage.setItem('access_token', data.access_token);
+    localStorage.setItem('refresh_token', data.refresh_token);
+
     return data;
   },
 
@@ -69,85 +60,103 @@ export const auth = {
       body: JSON.stringify(payload),
     }).then(handleResponse),
 
-  logout: () => localStorage.removeItem('access_token'),
+  logout: async () => {
+    const refresh = localStorage.getItem('refresh_token');
+
+    if (refresh) {
+      await fetch(`${BASE}/auth/logout`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...authHeaders(),
+        },
+        body: JSON.stringify({ refresh_token: refresh }),
+      });
+    }
+
+    localStorage.clear();
+  },
 
   isAuthenticated: () => !!getToken(),
 };
 
-// ─── Базовый клиент (default export) ─────────────────────────────────────────
+// ─── BASE API ──────────────────────────────────────────
 
 const api = {
-  get: (path) =>
-    fetch(`${BASE}${path}`, { headers: authHeaders() }).then(handleResponse),
+  get: (url) =>
+    fetch(`${BASE}${url}`, {
+      headers: authHeaders(),
+    }).then(handleResponse),
 
-  post: (path, body) =>
-    fetch(`${BASE}${path}`, {
+  post: (url, body) =>
+    fetch(`${BASE}${url}`, {
       method: 'POST',
-      headers: authHeaders(),
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
       body: JSON.stringify(body),
     }).then(handleResponse),
 
-  patch: (path, body) =>
-    fetch(`${BASE}${path}`, {
-      method: 'PATCH',
-      headers: authHeaders(),
-      body: JSON.stringify(body),
-    }).then(handleResponse),
-
-  put: (path, body) =>
-    fetch(`${BASE}${path}`, {
+  put: (url, body) =>
+    fetch(`${BASE}${url}`, {
       method: 'PUT',
-      headers: authHeaders(),
+      headers: {
+        'Content-Type': 'application/json',
+        ...authHeaders(),
+      },
       body: JSON.stringify(body),
     }).then(handleResponse),
 
-  delete: (path) =>
-    fetch(`${BASE}${path}`, {
+  delete: (url) =>
+    fetch(`${BASE}${url}`, {
       method: 'DELETE',
       headers: authHeaders(),
     }).then(handleResponse),
 
-  // multipart — Content-Type браузер добавит сам
-  upload: (path, formData) =>
-    fetch(`${BASE}${path}`, {
+  upload: (url, formData) =>
+    fetch(`${BASE}${url}`, {
       method: 'POST',
-      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
+      headers: authHeaders(),
       body: formData,
     }).then(handleResponse),
 
-  // ── Профиль — используется в AuthContext: api.getProfile() ──
   getProfile: () =>
-    fetch(`${BASE}/users/me`, { headers: authHeaders() }).then(handleResponse),
+    fetch(`${BASE}/users/me`, {
+      headers: authHeaders(),
+    }).then(handleResponse),
 
-  // ── auth как свойство — используется в AuthContext: api.auth.XXX ──
   auth,
 };
 
 export default api;
 
-// ─── TransactionAPI ───────────────────────────────────────────────────────────
+// ─── INCOME ────────────────────────────────────────────
 
-export const TransactionAPI = {
-  list: (queryString) => api.get(`/transactions/?${queryString}`),
-  get:  (id)          => api.get(`/transactions/${id}`),
-  create: (data)      => api.post('/transactions/', data),
-  update: (id, data)  => api.patch(`/transactions/${id}`, data),
-  delete: (id)        => api.delete(`/transactions/${id}`),
-  categories: ()      => api.get('/transactions/categories/list'),
+export const IncomeAPI = {
+  list: (params = '') => api.get(`/income?${params}`),
+
+  create: (formData) => api.upload('/income', formData),
+
+  update: (id, data) => api.put(`/income/${id}`, data),
+
+  delete: (id) => api.delete(`/income/${id}`),
 };
 
-// ─── FileAPI ─────────────────────────────────────────────────────────────────
+// ─── SPENDING ──────────────────────────────────────────
 
-export const FileAPI = {
-  list: (transactionId) => api.get(`/files/transaction/${transactionId}`),
+export const SpendingAPI = {
+  list: (params = '') => api.get(`/spending?${params}`),
 
-  upload: (transactionId, file) => {
-    const form = new FormData();
-    form.append('transaction_id', transactionId);
-    form.append('file', file);
-    return api.upload('/files/upload', form);
-  },
+  create: (formData) => api.upload('/spending', formData),
 
-  downloadUrl: (fileId) => api.get(`/files/${fileId}/download-url`),
-  delete: (fileId)      => api.delete(`/files/${fileId}`),
+  update: (id, data) => api.put(`/spending/${id}`, data),
+
+  delete: (id) => api.delete(`/spending/${id}`),
+};
+
+// ─── CATEGORIES ────────────────────────────────────────
+
+export const CategoryAPI = {
+  list: () => api.get('/categories/'),
 };
