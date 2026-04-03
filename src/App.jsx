@@ -7,6 +7,8 @@ import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
 import Stats from './pages/Stats';
+import Spending from './pages/Spending';
+import Income from './pages/Income';
 import AdminUsers from './pages/AdminUsers';
 import TransactionList from './pages/TransactionList';
 import TransactionDetail from './pages/TransactionDetail';
@@ -56,6 +58,23 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          <Route
+  path="/spending"
+  element={
+    <ProtectedRoute>
+      <Spending />
+    </ProtectedRoute>
+  }
+/>
+<Route
+  path="/income"
+  element={
+    <ProtectedRoute>
+      <Income />
+    </ProtectedRoute>
+  }
+/>
           <Route
             path="/transactions/:id"
             element={
