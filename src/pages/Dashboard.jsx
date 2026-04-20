@@ -1,4 +1,7 @@
+// Lab 4: SEO + CurrencyWidget
 import React, { useEffect, useState, useMemo } from "react";
+import { usePageMeta } from '../hooks/usePageMeta';
+import CurrencyWidget from '../components/CurrencyWidget';
 import { useAuth } from "../contexts/AuthContext";
 import api from "../api/api";
 import EditExpenseModal from "../components/EditExpenseModal";
@@ -89,6 +92,7 @@ function RingChart({ value = 0, limit = 1, size = 260, stroke = 22, onClickLimit
 }
 
 export default function Dashboard() {
+  usePageMeta('Главная', 'Управляйте доходами и расходами, следите за бюджетом.');
   const { user, isAdmin, logout, updateUser } = useAuth();
   const [spendings, setSpendings] = useState([]);
   const [incomes, setIncomes] = useState([]);
@@ -347,6 +351,8 @@ async function openImageViewer(id, type) {
             </div>
           </div>
           <RingChart value={totalSpending} limit={periodLimit || 1} onClickLimit={() => { setLimitInput(user?.day_expense_limit || 0); setOpenChangeLimit(true); }} />
+          <CurrencyWidget />
+
           <div className="mt-6 text-center bg-white rounded-2xl shadow-lg p-6 w-full max-w-xs">
             <div className={`text-2xl font-bold ${balance >= 0 ? 'text-green-600' : 'text-red-600'}`}>{balance.toFixed(2)} ₽</div>
             <div className="text-sm text-gray-500 mt-2">Доход: <span className="font-semibold text-green-600">{totalIncome.toFixed(0)} ₽</span></div>
